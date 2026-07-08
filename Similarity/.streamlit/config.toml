@@ -1,0 +1,29 @@
+[theme]
+
+base = "dark"
+# Neutral accent (was purple #c689ff, which tinted dataframe headers blue)
+primaryColor = "#c5d9ff"
+# Volvo gray theme — keeps the page, plots, filter bar and widgets in sync
+backgroundColor = "#444444"
+secondaryBackgroundColor = "#5a5a5a"
+textColor = "#FAFAFA"
+font = "sans serif"
+borderColor = "#6e6e6e"
+
+# [server]
+# headless = true
+# port = 8501
+# enableCORS = false
+# enableXsrfProtection = true
+# maxUploadSize = 200
+
+# [client]
+# showErrorDetails = true
+# toolbarMode = "auto"
+
+# [browser]
+# gatherUsageStats = false
+# serverAddress = "localhost"
+
+# [runner]
+# magicEnabled = true
