@@ -1,6 +1,7 @@
 import networkx as nx
-import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
+from pyvis.network import Network
 from sentence_transformers import SentenceTransformer, util
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -14,7 +15,6 @@ INITIAL_SENTENCES = [
     "I love LLMs", "Mathematics require knowledge", "LLMs uses a lot of math"
 ]
 
-# Mock failure report database (will come from a file in the future)
 MOCK_FAILURE_REPORTS = [
     "During durability track testing, the vehicle drove over a crater, causing severe chassis impact and rupture of the exhaust system.",
     "The truck was undergoing testing and hit a pothole, damaging the underside of the chassis.",
@@ -41,7 +41,19 @@ def encode_report_database(reports, _model):
     return _model.encode(list(reports), convert_to_tensor=True)
 
 
-def build_figure(sentences, similarity_matrix, threshold):
+NODE_COLOR = {
+    "background": "#5b8def",
+    "border": "#2f5fc4",
+    "highlight": {"background": "#8fb3f5", "border": "#2f5fc4"},
+}
+FOCUS_COLOR = {
+    "background": "#2ecc71",
+    "border": "#1e8449",
+    "highlight": {"background": "#58d68d", "border": "#1e8449"},
+}
+
+
+def build_network(sentences, similarity_matrix, threshold, focus_index=None):
     G = nx.Graph()
     for i, sentence in enumerate(sentences):
         G.add_node(i, text=sentence)
@@ -52,80 +64,75 @@ def build_figure(sentences, similarity_matrix, threshold):
             if sim >= threshold:
                 G.add_edge(i, j, weight=sim)
 
-    positions = nx.spring_layout(G, seed=42)
+    net = Network(height="800px", width="100%", bgcolor="#ffffff", font_color="#222222", cdn_resources="in_line")
 
-    plot_data = []
-
-    ghost_color_scale = go.Scatter(
-        x=[None],
-        y=[None],
-        mode="markers",
-        marker=dict(
-            colorscale=[[0, "rgba(100, 150, 250, 0.05)"], [1, "rgba(100, 150, 250, 1)"]],
-            cmin=0,
-            cmax=1,
-            showscale=True,
-            colorbar=dict(
-                title="<b>Similarity</b><br>(0 to 1)",
-                thickness=20,
-                tickvals=[0, 0.2, 0.4, 0.6, 0.8, 1.0],
-                outlinewidth=0,
-            ),
-        ),
-        hoverinfo="none",
-    )
-    plot_data.append(ghost_color_scale)
-
-    for edge in G.edges(data=True):
-        source_node, target_node, edge_data = edge
-        x0, y0 = positions[source_node]
-        x1, y1 = positions[target_node]
-        weight = edge_data["weight"]
-        thickness = (weight - threshold) * 10 + 1
-
-        plot_data.append(
-            go.Scatter(
-                x=[x0, x1, None],
-                y=[y0, y1, None],
-                line=dict(width=thickness, color=f"rgba(100, 150, 250, {weight})"),
-                hoverinfo="none",
-                mode="lines",
-            )
-        )
-
-    node_x, node_y, node_text = [], [], []
+    max_degree = max((degree for _, degree in G.degree()), default=0) or 1
     for node in G.nodes():
-        x, y = positions[node]
-        node_x.append(x)
-        node_y.append(y)
-        node_text.append(G.nodes[node]["text"])
+        text = G.nodes[node]["text"]
+        label = text if len(text) <= 28 else text[:28].rstrip() + "…"
+        degree = G.degree(node)
+        size = 15 + (degree / max_degree) * 35
+        is_focus = node == focus_index
 
-    plot_data.append(
-        go.Scatter(
-            x=node_x,
-            y=node_y,
-            mode="markers+text",
-            text=node_text,
-            textposition="top center",
-            hoverinfo="text",
-            marker=dict(color="royalblue", size=22, line=dict(width=2, color="DarkSlateGrey")),
+        net.add_node(
+            node,
+            label=label,
+            title=text,
+            size=size + 10 if is_focus else size,
+            color=FOCUS_COLOR if is_focus else NODE_COLOR,
+            borderWidth=3 if is_focus else 2,
         )
-    )
 
-    fig = go.Figure(
-        data=plot_data,
-        layout=go.Layout(
-            title="<br>Multilingual Semantic Network",
-            height=900,
-            showlegend=False,
-            hovermode="closest",
-            margin=dict(b=20, l=5, r=5, t=40),
-            xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-            yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-            template="plotly_white",
-        ),
-    )
-    return fig
+    span = max(1 - threshold, 1e-6)
+    for u, v, data in G.edges(data=True):
+        weight = data["weight"]
+        strength = (weight - threshold) / span
+        net.add_edge(
+            u,
+            v,
+            width=1 + strength * 6,
+            color=f"rgba(91, 141, 239, {0.25 + strength * 0.65:.2f})",
+            title=f"similarity: {weight:.2f}",
+        )
+
+    # net.set_options("""
+    # {
+    #   "physics": {
+    #     "enabled": true,
+    #     "solver": "barnesHut",
+    #     "barnesHut": {
+    #       "gravitationalConstant": -120000,
+    #       "centralGravity": 0,
+    #       "springLength": 250,
+    #       "springConstant": 1.05,
+    #       "damping": 4.15,
+    #       "avoidOverlap": 3.9
+    #     },
+    #     "stabilization": {
+    #       "enabled": true,
+    #       "iterations": 300,
+    #       "updateInterval": 25
+    #     }
+    #   },
+    #   "interaction": {
+    #     "hover": true,
+    #     "tooltipDelay": 100,
+    #     "navigationButtons": true,
+    #     "keyboard": true
+    #   },
+    #   "nodes": {
+    #     "shape": "dot",
+    #     "font": {"size": 16, "face": "arial"}
+    #   },
+    #   "edges": {
+    #     "smooth": {"type": "continuous"}
+    #   }
+    # }
+    # """)
+    
+    net.show_buttons(filter_=['physics'])
+    
+    return net.generate_html()
 
 
 if "sentences" not in st.session_state:
@@ -143,6 +150,10 @@ with st.sidebar:
         if add_clicked and new_sentence.strip():
             st.session_state.sentences.append(new_sentence.strip())
 
+    focus_options = ["None"] + [f"{i}: {s}" for i, s in enumerate(st.session_state.sentences)]
+    focus_choice = st.selectbox("Focus sentence (highlight)", focus_options)
+    focus_index = None if focus_choice == "None" else int(focus_choice.split(":", 1)[0])
+
 model = load_model()
 
 tab_network, tab_search = st.tabs(["Semantic Network", "Semantic Search"])
@@ -151,8 +162,8 @@ with tab_network:
     embeddings = compute_embeddings(tuple(st.session_state.sentences), model)
     similarity_matrix = cosine_similarity(embeddings)
 
-    fig = build_figure(st.session_state.sentences, similarity_matrix, threshold)
-    st.plotly_chart(fig, width="stretch")
+    html_str = build_network(st.session_state.sentences, similarity_matrix, threshold, focus_index)
+    components.html(html_str, height=1500, scrolling=True)
 
 with tab_search:
     st.header("Mechanical Failure Semantic Search")
