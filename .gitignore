@@ -2,3 +2,5 @@
 job
 __pycache__
 pil and claim
+.databricks
+.vscode
